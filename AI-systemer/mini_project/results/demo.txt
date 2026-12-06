@@ -1,0 +1,25 @@
+Server http://192.168.240.1:8000  version 1.0.0  device=cpu  modeller=4
+Modeller: efficientnet_b0 (image-classification), resnet18 (image-classification), fasterrcnn_mobilenet_v3 (object-detection), Qwen/Qwen2.5-0.5B-Instruct (chat)
+
+Funktionelle tests:
+  ✔ GET /health                                         2 ms  ok
+  ✔ GET /v1/models                                      2 ms  4 modeller
+  ✔ POST /v1/image/classify                           187 ms  pelican (31.5%), goose (26.6%), crane bird (17.7%)
+  ✔ POST /v1/image/classify model=resnet18             64 ms  pelican (38.0%), seashore (16.1%), vulture (8.0%)
+  ✔ POST /v1/image/detect                             320 ms  {'airplane': 1, 'bird': 6}
+  ✔ POST /v1/image/describe                          2809 ms  An object detector has detected six birds and one airplane in the scene, with the pelican 
+  ✔ POST /v1/chat/completions                        1003 ms  Hello! How can I help you today?
+  ✔ POST /v1/chat/completions stream=true            2979 ms  Sure! Here's how you can count to five:
+
+1. Start at 0 and say "One".
+
+  ✔ GET /v1/usage                                      12 ms  7 requests logget
+
+Fejlhåndtering (forventede fejl):
+  ✔ Ingen nøgle -> 401                                  6 ms  HTTP 401 Mangler API-nøgle. Send headeren 'Authorization: Bearer <nøg
+  ✔ Forkert nøgle -> 401                                4 ms  HTTP 401 Ugyldig eller deaktiveret API-nøgle.
+  ✔ Ugyldig Base64 -> 400                               6 ms  HTTP 400 Feltet 'image' er ikke gyldig Base64
+  ✔ Ukendt model -> 404                                 7 ms  HTTP 404 Ukendt model 'gpt-9'. Tilgængelige: ['efficientnet_b0', 'res
+  ✔ top_k=999 -> 422 (Pydantic)                         7 ms  HTTP 422 [{"type": "less_than_equal", "loc": ["body", "top_k"], "msg"
+
+14/14 tests bestået

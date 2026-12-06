@@ -1,0 +1,11 @@
+#cloud-config
+# Indsæt som "User data" / "Cloud config" når VM'en oprettes (Hetzner, DigitalOcean, Azure, AWS).
+# Ret IMAGE og domæne. Resten (Nginx-config + certbot) gøres manuelt jf. README, fordi DNS skal pege
+# på den nye IP før certbot kan validere domænet.
+package_update: true
+package_upgrade: true
+packages: [ca-certificates, curl, ufw, nginx, certbot, python3-certbot-nginx]
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
+  - docker run -d --name ai-server --restart unless-stopped -p 127.0.0.1:8000:8000 -v ai-data:/data IMAGE_HER/ai-server:a4

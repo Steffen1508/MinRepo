@@ -1,0 +1,36 @@
+# Lokalt / på en VM:            docker compose up -d --build
+# Offentligt med HTTPS (VM):    DOMAIN=steffen-ai.duckdns.org docker compose --profile https up -d
+# GPU:                          docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+services:
+  api:
+    build: .
+    image: skywatch:1.0
+    container_name: skywatch
+    restart: unless-stopped
+    env_file: [.env.server]            # ADMIN_TOKEN, ENABLE_LLM, ... (ikke i git)
+    environment:
+      DATABASE_URL: sqlite:////data/skywatch.db
+    volumes:
+      - skywatch-data:/data            # database overlever genstart/opgradering
+    ports:
+      - "8000:8000"                    # LAN-test. Bag Caddy/Nginx på en VM: "127.0.0.1:8000:8000"
+    deploy:
+      resources:
+        limits: { memory: 4g }         # én løbsk request kan ikke tage hele maskinen
+
+  # Reverse proxy med automatisk Let's Encrypt-certifikat (alternativ til Nginx + Certbot fra B.4)
+  caddy:
+    image: caddy:2.8-alpine
+    profiles: [https]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}     # sæt DOMAIN=dit.domæne ved --profile https
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data               # certifikater
+    depends_on: [api]
+
+volumes:
+  skywatch-data:
+  caddy-data:

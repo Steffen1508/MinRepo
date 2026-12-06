@@ -1,0 +1,47 @@
+### Variabler (REST Client læser {{$dotenv ...}} fra ../.env)
+@host = https://generativelanguage.googleapis.com
+@key = {{$dotenv GEMINI_API_KEY}}
+
+### 1) Succes: native Gemini endpoint
+POST {{host}}/v1beta/models/gemini-2.5-flash:generateContent
+x-goog-api-key: {{key}}
+Content-Type: application/json
+
+{
+  "contents": [{ "parts": [{ "text": "Forklar hvad en API er i én sætning." }] }]
+}
+
+### 2) Succes: OpenAI-kompatibelt endpoint (Bearer token)
+POST {{host}}/v1beta/openai/chat/completions
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "model": "gemini-2.5-flash",
+  "messages": [{ "role": "user", "content": "Forklar hvad en port er i én sætning." }]
+}
+
+### 3) Eksperiment: ugyldig nøgle  -> forvent 400/401/403
+POST {{host}}/v1beta/models/gemini-2.5-flash:generateContent
+x-goog-api-key: invalid-key
+Content-Type: application/json
+
+{ "contents": [{ "parts": [{ "text": "hej" }] }] }
+
+### 4) Eksperiment: manglende påkrævet felt -> forvent 400
+POST {{host}}/v1beta/models/gemini-2.5-flash:generateContent
+x-goog-api-key: {{key}}
+Content-Type: application/json
+
+{ "messages": "dette felt findes ikke" }
+
+### 5) Eksperiment: ødelagt JSON -> forvent 400
+POST {{host}}/v1beta/models/gemini-2.5-flash:generateContent
+x-goog-api-key: {{key}}
+Content-Type: application/json
+
+{ "contents": [ { "parts": [ { "text": "hej" } }
+
+### 6) GET: list modeller (GET = hent, ingen body)
+GET {{host}}/v1beta/models
+x-goog-api-key: {{key}}

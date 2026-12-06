@@ -1,0 +1,9 @@
+# torch + torchvision installeres separat i Dockerfile (CPU- eller CUDA-wheel)
+fastapi[standard]==0.165.*
+sqlalchemy==2.0.*
+pillow==12.*
+transformers==5.*
+accelerate
+# kun til tests
+pytest
+httpx

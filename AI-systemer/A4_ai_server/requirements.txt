@@ -1,0 +1,6 @@
+fastapi[standard]==0.165.*
+sqlalchemy==2.0.*
+pillow
+# torch/torchvision installeres separat i Dockerfile (CPU- eller CUDA-wheel)
+# valgfrit, kun til ENABLE_LLM=1:
+# transformers

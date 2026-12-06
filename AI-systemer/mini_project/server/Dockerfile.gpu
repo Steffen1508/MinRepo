@@ -1,0 +1,20 @@
+# SkyWatch AI API – NVIDIA GPU-image (CUDA 12.8 -> understøtter også RTX 50-serien / Blackwell)
+#   docker build -f Dockerfile.gpu -t skywatch:1.0-gpu .
+#   docker run -d --gpus all -p 8000:8000 -v skywatch-data:/data -e ENABLE_LLM=1 skywatch:1.0-gpu
+FROM pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    TORCH_HOME=/models/torch HF_HOME=/models/hf
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+RUN python -c "\
+from torchvision.models import get_model, get_model_weights; \
+from torchvision.models.detection import fasterrcnn_mobilenet_v3_large_fpn, FasterRCNN_MobileNet_V3_Large_FPN_Weights as W; \
+[get_model(n, weights=get_model_weights(n).DEFAULT) for n in ('efficientnet_b0','resnet18')]; \
+fasterrcnn_mobilenet_v3_large_fpn(weights=W.DEFAULT)" \
+ && python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen2.5-0.5B-Instruct', allow_patterns=['*.json','*.safetensors','*.txt'])"
+COPY app ./app
+RUN mkdir -p /data
+ENV DATABASE_URL=sqlite:////data/skywatch.db HF_HUB_OFFLINE=1 DEVICE=cuda MAX_CONCURRENT_INFERENCE=4
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

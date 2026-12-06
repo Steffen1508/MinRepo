@@ -1,0 +1,14 @@
+# Overlay til NVIDIA-GPU:  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: skywatch:1.0-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

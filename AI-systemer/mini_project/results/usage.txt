@@ -1,0 +1,20 @@
+{
+  "user": "benchmark-client",
+  "rate_limit": "1000/60s",
+  "remaining_in_window": 808,
+  "total_requests": 415,
+  "by_endpoint": {
+    "/v1/chat/completions": 2,
+    "/v1/image/classify": 207,
+    "/v1/image/describe": 1,
+    "/v1/image/detect": 203,
+    "/v1/usage": 2
+  },
+  "by_status": {
+    "200": 412,
+    "400": 1,
+    "404": 1,
+    "422": 1
+  },
+  "avg_latency_ms": 236.9
+}

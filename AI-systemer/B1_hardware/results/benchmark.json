@@ -1,0 +1,100 @@
+{
+  "info": {
+    "torch": "2.15.0+cpu",
+    "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "threads": 6,
+    "gpu": null
+  },
+  "rows": [
+    {
+      "batch": 1,
+      "mean_ms": 15.16,
+      "std_ms": 0.45,
+      "imgs_per_s": 66.0,
+      "model": "resnet18",
+      "device": "cpu",
+      "params_m": 11.7,
+      "mem_mb": 47
+    },
+    {
+      "batch": 8,
+      "mean_ms": 92.22,
+      "std_ms": 3.79,
+      "imgs_per_s": 86.7,
+      "model": "resnet18",
+      "device": "cpu",
+      "params_m": 11.7,
+      "mem_mb": 47
+    },
+    {
+      "batch": 32,
+      "mean_ms": 351.28,
+      "std_ms": 5.96,
+      "imgs_per_s": 91.1,
+      "model": "resnet18",
+      "device": "cpu",
+      "params_m": 11.7,
+      "mem_mb": 47
+    },
+    {
+      "batch": 1,
+      "mean_ms": 108.84,
+      "std_ms": 19.47,
+      "imgs_per_s": 9.2,
+      "model": "resnet152",
+      "device": "cpu",
+      "params_m": 60.2,
+      "mem_mb": 241
+    },
+    {
+      "batch": 8,
+      "mean_ms": 511.59,
+      "std_ms": 6.84,
+      "imgs_per_s": 15.6,
+      "model": "resnet152",
+      "device": "cpu",
+      "params_m": 60.2,
+      "mem_mb": 241
+    },
+    {
+      "batch": 32,
+      "mean_ms": 2334.96,
+      "std_ms": 100.37,
+      "imgs_per_s": 13.7,
+      "model": "resnet152",
+      "device": "cpu",
+      "params_m": 60.2,
+      "mem_mb": 241
+    },
+    {
+      "batch": 1,
+      "mean_ms": 101.68,
+      "std_ms": 1.59,
+      "imgs_per_s": 9.8,
+      "model": "vit_b_16",
+      "device": "cpu",
+      "params_m": 86.6,
+      "mem_mb": 346
+    },
+    {
+      "batch": 8,
+      "mean_ms": 704.84,
+      "std_ms": 11.06,
+      "imgs_per_s": 11.4,
+      "model": "vit_b_16",
+      "device": "cpu",
+      "params_m": 86.6,
+      "mem_mb": 346
+    },
+    {
+      "batch": 32,
+      "mean_ms": 2896.5,
+      "std_ms": 107.65,
+      "imgs_per_s": 11.0,
+      "model": "vit_b_16",
+      "device": "cpu",
+      "params_m": 86.6,
+      "mem_mb": 346
+    }
+  ]
+}

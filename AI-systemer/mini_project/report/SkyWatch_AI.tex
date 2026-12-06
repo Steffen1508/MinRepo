@@ -1,0 +1,213 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,tabularx,graphicx,xcolor,enumitem,caption,amssymb}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,breaklines=true,columns=fullflexible}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlist{itemsep=2pt}
+
+\title{SkyWatch AI API\\[4pt]\large A Containerised API Server Running Local AI Models}
+\author{Steffen Joseph O'Donovan \todo{add group members}\\[4pt]
+\small Mini Project, AI Systems and Infrastructure (DAKI3), Aalborg University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+For this mini project, we developed SkyWatch AI API, a server that allows a client to access different AI models through HTTP requests. The models run locally on the server, and the application is packaged using Docker so it can be deployed on other machines.
+
+The idea for the API comes from our third-semester project on drone detection. We wanted to work with images of the sky, where the API could identify objects such as birds and aircraft and return a short description of the image. Since this project mainly concerns AI infrastructure, we decided to use pretrained models from TorchVision and Hugging Face rather than train our own. This allowed us to spend more time on the API, authentication, concurrent requests, rate limiting and deployment.
+
+\paragraph{Problem statement.} How can we develop an API that provides access to multiple locally hosted AI models, handles authentication and concurrent requests, and can be deployed on different machines in a consistent way?
+
+\section{Architecture}
+The structure of the system can be seen in Figure~\ref{fig:arch}. The client communicates with the server using HTTP and JSON. For endpoints that require authentication, the API key is included in the \code{Authorization} header.
+
+We use FastAPI with Uvicorn to run the server inside a Docker container. The four models are loaded when the server starts, meaning they can be reused between requests. We also use an SQLite database to store users, hashed API keys and request logs. The database is stored on a Docker volume. The available endpoints are shown in Table~\ref{tab:endpoints}.
+
+\begin{figure}[h]
+\centering
+\begin{lstlisting}
+ Client (skywatch_client.py, A.2 chatbot, curl, openai SDK)
+     |  HTTP(S) + JSON,  Authorization: Bearer sw-...
+     v
+ [optional reverse proxy: Caddy/Nginx with TLS]
+     |
+ +----------- Docker container: skywatch --------------------+
+ | Uvicorn -> FastAPI                                         |
+ |   middleware: request id, timing, logging to database      |
+ |   dependencies: require_user -> rate_limit                 |
+ |   endpoints: /health /v1/models /v1/image/* /v1/chat/*     |
+ |   asyncio.Semaphore(2) -> asyncio.to_thread(inference)     |
+ |   Models (loaded once): EfficientNet-B0, ResNet-18,        |
+ |   Faster R-CNN MobileNetV3, Qwen2.5-0.5B-Instruct           |
+ | /data (volume) -> SQLite: users, api_requests              |
+ +------------------------------------------------------------+
+\end{lstlisting}
+\caption{System architecture.}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\textwidth}{llcX}
+\toprule
+Method & Path & Auth & Function\\
+\midrule
+GET  & \code{/health} & -- & Status for the Docker \code{HEALTHCHECK}\\
+GET  & \code{/v1/models} & -- & List of loaded models\\
+POST & \code{/v1/image/classify} & \checkmark & ImageNet classification, choice of model, top-$k$\\
+POST & \code{/v1/image/detect} & \checkmark & COCO object detection, threshold, class filter, annotated image\\
+POST & \code{/v1/image/describe} & \checkmark & Pipeline: detector + classifier $\rightarrow$ LLM description\\
+POST & \code{/v1/chat/completions} & \checkmark & OpenAI-compatible chat with a local LLM, incl.\ streaming\\
+GET  & \code{/v1/usage} & \checkmark & Own usage and remaining quota\\
+POST & \code{/v1/admin/users} & admin & Create a user and issue an API key\\
+\bottomrule
+\end{tabularx}
+\caption{Server endpoints. \checkmark{} = requires an API key. The usage endpoint is exempt from rate limiting.}
+\label{tab:endpoints}
+\end{table}
+
+\section{Implementation and Design Choices}
+
+\subsection{API design}
+The endpoints used by the client are grouped under \code{/v1} using an \code{APIRouter}. We chose to include a version number in the path so that changes to the API could later be introduced under a new version without changing the existing endpoints.
+
+Images are sent as Base64 strings because the request body uses JSON. One drawback is that Base64 increases the size of the image data by approximately 33\,\%. To reduce the amount of data being transferred, the client resizes images to a maximum of 1280 pixels before sending them. The models also resize their inputs to dimensions in the range of 224--800 pixels. We have not established whether the initial resizing affects accuracy.
+
+Pydantic is used to validate the request bodies. For example, if the client sends \code{top\_k=999}, the request is rejected with status code 422 before inference begins.
+
+For the chat endpoint, we followed OpenAI's request and response format, including the option to stream the response. This means that the chatbot developed in Module A.2 and the \code{openai} Python library can be used with our server by changing the base URL.
+
+Different status codes are returned depending on what went wrong. These include 400 for unreadable images, 401 for invalid or missing API keys, 404 for unknown models, 413 for oversized images, 422 for invalid input, 429 when the rate limit is reached, and 503 when a model is disabled. A 429 response also includes a \code{Retry-After} header.
+
+\subsection{Models and inference}
+The models are loaded through FastAPI's \code{lifespan} hook. On the CPU used for testing, this takes approximately 28 seconds, with most of the time spent loading the LLM. Loading the models for each request would introduce additional latency and memory usage, so they are instead kept in memory while the server is running.
+
+One issue with running inference in an asynchronous API is that model inference itself is synchronous. If inference is called directly inside an asynchronous endpoint, it can block the event loop. This would prevent the server from handling other requests, including requests to \code{/health}, while the model is running. We use \code{asyncio.to\_thread} to move inference to a separate thread. PyTorch releases the Python GIL during its computational operations, which makes parallel computation possible.
+
+We also added an \code{asyncio.Semaphore(2)} to limit the number of simultaneous inferences to two. Without a limit, a large number of incoming requests could start competing for the available CPU resources and memory. Requests that exceed the concurrency limit have to wait until one of the running inferences finishes.
+
+Streaming required a slightly different approach because \code{model.generate()} normally waits until the entire response has been generated. We run generation in a separate thread and use \code{TextIteratorStreamer} to send the generated output to the client through Server-Sent Events. The server stops sending output when a client disconnects, but the generation thread is not explicitly cancelled.
+
+The \code{/describe} endpoint combines the output of the object detector and the classifier. Their predictions are passed to the LLM, which generates a short description using temperature~0. During the initial tests, the LLM sometimes included information that was not present in the predictions, such as describing the image as a cityscape. We changed the system prompt to restrict the LLM to the information provided by the other models. This resolved the issue in the tests we performed.
+
+For automated testing, we added a dummy backend that can be enabled using \code{MODEL\_BACKEND=dummy}. It returns responses in the expected format without loading the models. The 11 automated tests can therefore be run in approximately one second.
+
+\subsection{Security and operations}
+Each user has an API key, which is stored as a SHA-256 hash in the SQLite database rather than as plaintext. New users can be created through either a command-line tool or an admin endpoint protected by an \code{ADMIN\_TOKEN}. The token is checked using \code{secrets.compare\_digest} to reduce the risk of timing attacks. Keeping the users in a database also allows us to add new users and track their usage without redeploying the application.
+
+A middleware records authenticated requests, including failed ones. The information stored includes the endpoint, model, status code and latency. This information is used by the usage endpoint and the rate limiter, and can also be used to examine how the server is being used.
+
+For rate limiting, we count logged requests made by a user within the previous 60 seconds, excluding usage requests and responses with status 429. Since requests are logged after processing starts or completes, concurrent requests can pass the check before they are counted. Each user has a limit stored in the database, allowing different users to have different quotas. We chose a sliding window since a fixed window would allow a user to send up to twice their limit around the transition between two windows. The remaining quota and the limit are included in the \code{X-RateLimit-Remaining} and \code{X-RateLimit-Limit} headers. If the limit is reached, the client receives status code 429 and a \code{Retry-After} header.
+
+To limit resource usage from large inputs, images exceeding the 8\,MB limit are rejected before decoding. Pillow's pixel limit is also used to protect against decompression bombs.
+
+The SQLite database runs in WAL mode, which allows reads to take place while request logs are being written to the database.
+
+\subsection{Containerisation and deployment}
+The CPU version of the application uses a multi-stage Dockerfile based on \code{python:3.13-slim}. We use the CPU build of PyTorch, which is approximately 200\,MB compared to approximately 2.5\,GB for the CUDA build. The Dockerfile installs PyTorch first, followed by the other dependencies, the model weights and finally the application code. This allows Docker to reuse the earlier layers when only the application code has changed.
+
+The model weights are downloaded during the build rather than when the container starts. Hugging Face is configured to run in offline mode, allowing the models to be loaded without an internet connection at runtime. The SQLite database is mounted as a volume since users and request logs should remain available after the container is replaced or restarted. The admin token is provided through an environment file at runtime instead of being included in the image.
+
+The container is configured to run as a non-root user. Docker Compose sets a memory limit of 4\,GB, and the \code{/health} endpoint is used by the container's health check.
+
+We have also prepared a GPU version using a separate \code{Dockerfile.gpu}, based on \code{pytorch/pytorch} with CUDA 12.8. A separate Compose configuration reserves an NVIDIA GPU for the container, and the application selects \code{cuda} if a compatible GPU is available.
+
+For public access, an optional Caddy service has been included in the Compose configuration. Caddy acts as a reverse proxy and can obtain a TLS certificate from Let's Encrypt. For public deployment, the port binding must be changed to limit direct access to the API through \code{127.0.0.1}, while public requests go through the reverse proxy.
+
+The Docker and Compose files are included in the project. However, the available test results are from the server running locally outside Docker. We do not have a recorded container build or a test from a second computer, so deployment has not been verified in this report.
+
+\section{Results}
+
+\subsection{Functional validation}
+We tested the endpoints using the demo command in \code{skywatch\_client.py}. The demo includes normal requests as well as five cases where we expect the server to return an error. All 14 steps passed. Some of the results from the demo can be seen in Table~\ref{tab:demo}.
+
+In addition to the demo, we implemented 11 automated tests covering authentication, input validation, image annotation, streaming, the admin endpoint, image size and rate limiting. To test the rate limiter, we set the limit to five requests. The first five requests returned status code 200, while the sixth returned 429 with a \code{Retry-After} header.
+
+The measurements were made with the server running directly on an AMD Ryzen laptop with six threads and without GPU acceleration. No corresponding measurements from a Docker container or a remote client are available. The automated test suite was also rerun using the dummy backend during the code review, with all 11 tests passing. This verifies the tested API behaviour but not real-model inference or container deployment.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+Test & Result\\
+\midrule
+classify, EfficientNet-B0 & pelican 31.5\,\%, goose 26.6\,\%, crane 17.7\,\% -- 63\,ms\\
+classify, ResNet-18 & pelican 38.0\,\%, seashore 16.1\,\% -- 32\,ms\\
+detect & 6 $\times$ bird, 1 $\times$ airplane -- 211--261\,ms\\
+describe & ``An object detector has detected six birds and one airplane in the scene, with the pelican as the top guess.'' -- 2.3\,s\\
+chat (streaming) & correct answers; first token after 0.25\,s, full answer after 3.6\,s\\
+error cases & no key $\rightarrow$ 401, wrong key $\rightarrow$ 401, invalid Base64 $\rightarrow$ 400, unknown model $\rightarrow$ 404, \code{top\_k=999} $\rightarrow$ 422\\
+\bottomrule
+\end{tabularx}
+\caption{Results of the client demo on a test image of birds over the sea.}
+\label{tab:demo}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.7\textwidth]{annotated_birds.jpg}
+\caption{Annotated image returned by \code{/v1/image/detect}. The lowest bird is detected as an ``airplane'' (0.88).}
+\label{fig:birds}
+\end{figure}
+
+\subsection{Performance}
+Table~\ref{tab:bench} shows latency and throughput measured with the client's \code{bench} command (CPU only).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Endpoint & Concurrency & p50 & p95 & Throughput\\
+\midrule
+classify & 1 & 29\,ms & 34\,ms & 33.2 req/s\\
+classify & 4 & 67\,ms & 82\,ms & 56.3 req/s\\
+detect & 1 & 223\,ms & 243\,ms & 4.5 req/s\\
+detect & 4 & 780\,ms & 808\,ms & 5.2 req/s\\
+\bottomrule
+\end{tabular}
+\caption{Latency and throughput, CPU only.}
+\label{tab:bench}
+\end{table}
+
+For classification, increasing the number of concurrent requests from one to four increased throughput from 33.2 to 56.3 requests per second, corresponding to an increase of approximately 70\,\%. This is likely due to the two inferences being able to run in parallel, while other parts of the request handling can overlap with inference.
+
+The improvement was smaller for object detection. Throughput only increased by approximately 16\,\%, while the median latency increased from 223\,ms to 780\,ms. This suggests that the detector is already making substantial use of the available CPU resources and that the additional requests spend more time waiting. The results are consistent with the discussion of CPU bottlenecks in Module B.1. It would therefore be relevant to repeat the benchmark using the prepared GPU configuration before increasing the concurrency limit further.
+
+\subsection{Observations}
+During the image tests, we noticed that the detector had classified one of the birds as an airplane with a confidence of 0.88, as seen in Figure~\ref{fig:birds}. This is relevant to our semester project since birds and aircraft can have similar silhouettes when seen from a distance. It also shows a limitation of using a general-purpose detector in this particular domain. Since the model is accessed through an API, it should be possible to replace it with our own detector while keeping the same client interface.
+
+Another example was an image of a board game, which was classified as a jigsaw puzzle with a confidence of 48\,\%. The model does not have a general board game class in its ImageNet label space, which limits the possible predictions.
+
+We also found that the description endpoint was sensitive to the prompt given to the LLM. Restricting the prompt to the predictions from the other models and using temperature~0 gave more consistent descriptions in our tests. However, the description can still contain incorrect information if the predictions it receives are wrong.
+
+\section{Conclusion and Reflection}
+The result of the mini project is an API with eight endpoints and four locally hosted AI models. The server supports image classification, object detection, image descriptions and chat with streaming. Authentication, rate limiting and request logging have also been implemented. A Docker configuration was developed alongside the server, as well as configurations for GPU inference and HTTPS access.
+
+A large part of the project concerned how to integrate the pretrained models into the server. In particular, we had to consider how inference affects the event loop and how multiple requests should be handled when the available computational resources are limited. Working with Docker also required us to consider which parts of the application should be included in the image, which data should persist between deployments, and how secrets should be supplied.
+
+\paragraph{Limitations and future work.}
+The current architecture uses SQLite and a single Uvicorn worker. If the API were to run across multiple machines, a shared database or service such as PostgreSQL or Redis would be needed for consistent rate limiting, together with a load balancer to distribute requests.
+
+The rate limiter does not distinguish computational cost between metered requests, even though their computational costs differ. For example, a description takes approximately two seconds, while a classification takes around 30\,ms. A weighted or token-based quota could account for these differences.
+
+There is also a limitation in the way latency is recorded for streamed responses. The request log measures the time until the response starts rather than the time required to generate the full response.
+
+Finally, replacing the general-purpose object detector with a model trained specifically for drone detection would make the API more relevant to our semester project.
+
+\begin{thebibliography}{9}
+\bibitem{course} Y.~Lin, \emph{AI Systems and Infrastructure}, course blog, \url{https://blog.yanlincs.com/ai-system/}, 2026.
+\bibitem{fastapi} FastAPI documentation, \url{https://fastapi.tiangolo.com}.
+\bibitem{torchvision} TorchVision models: EfficientNet-B0, ResNet-18, Faster R-CNN MobileNetV3-Large FPN, \url{https://pytorch.org/vision}.
+\bibitem{qwen} Qwen Team, \emph{Qwen2.5-0.5B-Instruct}, \url{https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct}.
+\bibitem{docker} Docker documentation, \url{https://docs.docker.com}; Caddy documentation, \url{https://caddyserver.com}.
+\end{thebibliography}
+
+\end{document}

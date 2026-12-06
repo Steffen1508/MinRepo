@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+data/
+*.db
+*.db-*
+*.log
+.env
+.venv
+.git
+Dockerfile*
+docker-compose*.yml
+deploy/

@@ -1,0 +1,10 @@
+# Caddy henter og fornyer selv Let's Encrypt-certifikatet for {$DOMAIN}
+{$DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy api:8000 {
+		flush_interval -1    # SSE: send tokens videre med det samme
+	}
+}

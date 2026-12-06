@@ -1,0 +1,3 @@
+detect: n=100, samtidighed=1, statuskoder={200: 100}
+  latency  p50=216 ms  p95=238 ms  max=247 ms  gns=211 ms
+  throughput 4.7 requests/s  (væg-tid 21.1s)

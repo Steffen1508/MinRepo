@@ -1,0 +1,20 @@
+# Modul B.3, udvidelse 3 – GPU-variant. Kræver NVIDIA-driver + NVIDIA Container Toolkit
+# (Docker Desktop på Windows med WSL 2 understøtter --gpus out of the box).
+#   docker build -t ai-server:a4-gpu -f B3_ai_container/Dockerfile.gpu A4_ai_server
+#   docker run -d --gpus all -p 8000:8000 -v ai-data:/data ai-server:a4-gpu
+#
+# CUDA 12.8-image: nødvendigt for RTX 50-serien (Blackwell, sm_120).
+FROM pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TORCH_HOME=/models \
+    DATABASE_URL=sqlite:////data/ai_api.db
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+RUN python -c "from torchvision.models import resnet18, ResNet18_Weights; resnet18(weights=ResNet18_Weights.DEFAULT)"
+COPY . .
+RUN mkdir -p /data
+EXPOSE 8000
+# main.py vælger selv "cuda" når torch.cuda.is_available()
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
